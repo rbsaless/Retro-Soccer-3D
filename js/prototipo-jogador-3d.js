@@ -386,36 +386,77 @@ function criarJogador(opcoes) {
     numero: 10
   }, opcoes || {});
 
-  const matCamisa = material(cfg.camisa);
   const matDetalhe = material(cfg.detalhe);
-  const matCalcao = material(cfg.calcao);
   const matMeia = material(cfg.meia);
   const matChuteira = material(cfg.chuteira, { roughness: 0.5 });
-  const matPele = material(cfg.pele, { roughness: 0.65 });
-  const matCabelo = material(cfg.cabelo, { roughness: 0.9 });
+  // Versões com sombreamento suave para as partes orgânicas do
+  // modelo (tronco, calção, cabeça): sem facetas de bloco.
+  const matCamisaSuave = material(cfg.camisa, { flatShading: false });
+  const matDetalheSuave = material(cfg.detalhe, { flatShading: false });
+  const matCalcaoSuave = material(cfg.calcao, { flatShading: false, side: THREE.DoubleSide });
+  const matPeleSuave = material(cfg.pele, { roughness: 0.62, flatShading: false });
+  const matCabeloSuave = material(cfg.cabelo, { roughness: 0.88, flatShading: false });
 
-  // Textura da camisa com número, para frente e costas.
+  // Textura da camisa pensada para envolver o tronco (lathe):
+  // a costura fica no meio das costas, o número da frente vai no
+  // centro do canvas e o das costas é desenhado nas duas bordas,
+  // para fechar certo quando a textura dá a volta.
   function texturaCamisa() {
-    return texturaCanvas(256, 256, function (ctx, w, h) {
+    return texturaCanvas(512, 256, function (ctx, w, h) {
       ctx.fillStyle = cfg.camisa;
       ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = cfg.detalhe;
-      ctx.fillRect(0, 0, w, 26);              // gola
-      ctx.fillRect(0, h - 18, w, 18);         // barra
-      ctx.fillRect(0, 0, 18, h);              // laterais
-      ctx.fillRect(w - 18, 0, 18, h);
-      ctx.fillStyle = cfg.detalhe;
-      ctx.font = '900 118px Arial, sans-serif';
+      ctx.fillRect(0, 0, w, 20);              // gola
+      ctx.fillRect(0, h - 14, w, 14);         // barra
+      ctx.fillRect(w * 0.25 - 9, 0, 18, h);   // lateral esquerda
+      ctx.fillRect(w * 0.75 - 9, 0, 18, h);   // lateral direita
+      ctx.font = '900 96px Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(String(cfg.numero), w / 2, h / 2 + 8);
+      ctx.fillText(String(cfg.numero), w / 2, h / 2 + 4); // frente
+      ctx.fillText(String(cfg.numero), 0, h / 2 + 4);     // costas (metade)
+      ctx.fillText(String(cfg.numero), w, h / 2 + 4);     // costas (outra metade)
     });
   }
   const matCamisaNumero = new THREE.MeshStandardMaterial({
     map: texturaCamisa(),
     roughness: 0.78,
-    flatShading: true
+    flatShading: false
   });
+
+  // Geometria de revolução a partir de um perfil [altura, raio]:
+  // o raio varia suavemente com a altura (peito largo, cintura
+  // fina, quadril no meio) e a seção é achatada em elipse
+  // (escalaZ), como um corpo de verdade — nada de caixa.
+  // deformar(x, y, z) pode ajustar cada vértice no fim.
+  function geometriaPerfil(perfil, escalaZ, deformar) {
+    const yMin = perfil[0][0];
+    const yMax = perfil[perfil.length - 1][0];
+    const pontos = [];
+    const amostras = 30;
+    for (let i = 0; i <= amostras; i++) {
+      const y = yMin + (yMax - yMin) * (i / amostras);
+      pontos.push(new THREE.Vector2(Math.max(0.02, curva(perfil, y)), y));
+    }
+    // phiStart em PI: a costura da textura fica nas costas (-Z)
+    // e o centro do canvas cai na frente (+Z).
+    const geo = new THREE.LatheGeometry(pontos, 42, Math.PI, Math.PI * 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      const y = pos.getY(i);
+      let z = pos.getZ(i) * escalaZ;
+      if (deformar) {
+        const ajuste = deformar(x, y, z);
+        x = ajuste[0];
+        z = ajuste[1];
+      }
+      pos.setX(i, x);
+      pos.setZ(i, z);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
 
   const raiz = new THREE.Group();   // posição/direção no campo
   const corpo = new THREE.Group();  // balanço, inclinação, respiração
@@ -424,34 +465,89 @@ function criarJogador(opcoes) {
   const ALTURA_QUADRIL = 0.92;
   const ALTURA_OMBRO = 1.44;
 
-  // Calção.
-  const calcao = caixa(0.56, 0.34, 0.4, matCalcao, 0, ALTURA_QUADRIL + 0.04, 0);
-  corpo.add(calcao);
-  const faixaCalcao = caixa(0.58, 0.07, 0.42, matDetalhe, 0, ALTURA_QUADRIL + 0.17, 0);
-  corpo.add(faixaCalcao);
-
-  // Tronco: caixa com número na frente (+Z) e nas costas (-Z).
-  const tronco = new THREE.Mesh(
-    new THREE.BoxGeometry(0.66, 0.58, 0.4),
-    [matCamisa, matCamisa, matDetalhe, matCamisa, matCamisaNumero, matCamisaNumero]
+  // Calção arredondado acompanhando o quadril: cintura mais fina,
+  // quadril no meio e barra levemente aberta, sem cantos de caixa.
+  const calcao = new THREE.Mesh(
+    geometriaPerfil([
+      [-0.18, 0.258], [-0.1, 0.272], [0.0, 0.266],
+      [0.09, 0.248], [0.15, 0.238], [0.18, 0.236]
+    ], 0.68, function (x, y, z) {
+      // Frente do calção um pouco mais plana que as costas.
+      return [x, z * (z > 0 ? 0.94 : 1)];
+    }),
+    matCalcaoSuave
   );
+  calcao.position.y = ALTURA_QUADRIL + 0.04;
+  calcao.castShadow = true;
+  calcao.receiveShadow = true;
+  corpo.add(calcao);
+  // Cós do calção: anel elíptico na cintura.
+  const cosCalcao = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.026, 10, 36), matDetalheSuave);
+  cosCalcao.rotation.x = Math.PI / 2;
+  cosCalcao.scale.set(1, 0.68, 1);
+  cosCalcao.position.y = ALTURA_QUADRIL + 0.2;
+  cosCalcao.castShadow = true;
+  corpo.add(cosCalcao);
+
+  // Tronco atlético (sem barriga): peito e ombros largos,
+  // cintura visivelmente mais fina, abdômen plano e transição
+  // suave peito -> cintura -> quadril. O grupo mantém a mesma
+  // interface de antes (aplicarPose escala o tronco p/ respirar).
+  const tronco = new THREE.Group();
   tronco.position.y = ALTURA_QUADRIL + 0.32;
-  tronco.castShadow = true;
-  tronco.receiveShadow = true;
   corpo.add(tronco);
 
-  // Ombros arredondados, para não parecer um bloco seco.
+  const peito = new THREE.Mesh(
+    geometriaPerfil([
+      [-0.31, 0.238], [-0.25, 0.232], [-0.17, 0.214], [-0.08, 0.222],
+      [0.02, 0.244], [0.12, 0.286], [0.2, 0.306], [0.26, 0.272], [0.31, 0.165]
+    ], 0.62, function (x, y, z) {
+      let fatorZ;
+      if (z > 0) {
+        // Frente: abdômen recolhido/plano, peito projetado.
+        fatorZ = curva([[-0.31, 0.92], [-0.17, 0.82], [-0.02, 0.87], [0.1, 1.05], [0.24, 1.0], [0.31, 0.95]], y);
+      } else {
+        // Costas levemente curvas, sem volume de barriga atrás.
+        fatorZ = curva([[-0.31, 0.95], [-0.1, 0.9], [0.12, 0.99], [0.31, 0.9]], y);
+      }
+      return [x, z * fatorZ];
+    }),
+    matCamisaNumero
+  );
+  peito.castShadow = true;
+  peito.receiveShadow = true;
+  tronco.add(peito);
+
+  // Trapézio: rampa suave do pescoço até os ombros, fechando o
+  // topo do tronco sem degrau.
+  const trapezio = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.145, 0.295, 0.15, 28),
+    matCamisaSuave
+  );
+  trapezio.scale.set(1.12, 1, 0.62);
+  trapezio.position.y = 0.25;
+  trapezio.castShadow = true;
+  tronco.add(trapezio);
+
+  // Gola: anel elíptico verde ao redor do pescoço.
+  const gola = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.024, 10, 32), matDetalheSuave);
+  gola.rotation.x = Math.PI / 2;
+  gola.scale.set(1.05, 0.66, 1);
+  gola.position.y = 0.315;
+  tronco.add(gola);
+
+  // Ombros arredondados ligando o tronco aos braços.
   [-1, 1].forEach(function (lado) {
-    const ombro = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), matCamisa);
-    ombro.position.set(lado * 0.36, ALTURA_OMBRO + 0.03, 0);
-    ombro.scale.set(1, 0.82, 1);
+    const ombro = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 14), matCamisaSuave);
+    ombro.position.set(lado * 0.345, ALTURA_OMBRO + 0.03, 0);
+    ombro.scale.set(1.05, 0.8, 0.95);
     ombro.castShadow = true;
     corpo.add(ombro);
   });
 
-  // Pescoço e cabeça com rosto.
-  const pescoco = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.16, 10), matPele);
-  pescoco.position.y = ALTURA_OMBRO + 0.12;
+  // Pescoço mais fino e cabeça com rosto.
+  const pescoco = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.098, 0.2, 18), matPeleSuave);
+  pescoco.position.y = ALTURA_OMBRO + 0.14;
   pescoco.castShadow = true;
   corpo.add(pescoco);
 
@@ -459,36 +555,59 @@ function criarJogador(opcoes) {
   cabeca.position.y = ALTURA_OMBRO + 0.28;
   corpo.add(cabeca);
 
-  const rosto = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 14), matPele);
-  rosto.scale.set(0.92, 1.05, 0.96);
+  const rosto = new THREE.Mesh(new THREE.SphereGeometry(0.24, 28, 20), matPeleSuave);
+  rosto.scale.set(0.9, 1.07, 0.95);
   rosto.castShadow = true;
   cabeca.add(rosto);
+  // Mandíbula/queixo arredondados, para a cabeça não ser só uma bola.
+  const mandibula = new THREE.Mesh(new THREE.SphereGeometry(0.165, 22, 16), matPeleSuave);
+  mandibula.position.set(0, -0.14, 0.035);
+  mandibula.scale.set(0.84, 0.74, 0.86);
+  mandibula.castShadow = true;
+  cabeca.add(mandibula);
 
-  // Cabelo: esfera achatada cobrindo topo e nuca.
-  const cabelo = new THREE.Mesh(new THREE.SphereGeometry(0.255, 18, 12), matCabelo);
-  cabelo.position.set(0, 0.07, -0.045);
-  cabelo.scale.set(0.96, 0.82, 1);
+  // Cabelo: calota suave cobrindo topo e nuca, com a frente
+  // arredondada em vez da franja-caixa de antes.
+  const cabelo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.256, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    matCabeloSuave
+  );
+  cabelo.position.set(0, 0.045, -0.03);
+  cabelo.rotation.x = -0.32;
+  cabelo.scale.set(0.94, 1, 0.98);
   cabelo.castShadow = true;
   cabeca.add(cabelo);
-  const franja = caixa(0.4, 0.1, 0.1, matCabelo, 0, 0.16, 0.18);
+  const franja = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 14), matCabeloSuave);
+  franja.position.set(0, 0.155, 0.145);
+  franja.scale.set(1.42, 0.42, 0.72);
+  franja.castShadow = true;
   cabeca.add(franja);
 
   // Olhos, nariz e orelhas (frente é +Z).
   const matOlho = material(0x141414, { roughness: 0.35, flatShading: false });
   [-1, 1].forEach(function (lado) {
-    const olho = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), matOlho);
-    olho.position.set(lado * 0.085, 0.02, 0.215);
+    const olho = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), matOlho);
+    olho.position.set(lado * 0.085, 0.02, 0.212);
     cabeca.add(olho);
-    const sobrancelha = caixa(0.09, 0.022, 0.02, matCabelo, lado * 0.085, 0.095, 0.22);
+    const sobrancelha = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.062, 4, 8), matCabeloSuave);
+    sobrancelha.rotation.z = Math.PI / 2;
+    sobrancelha.position.set(lado * 0.085, 0.095, 0.214);
     cabeca.add(sobrancelha);
-    const orelha = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), matPele);
-    orelha.position.set(lado * 0.225, -0.01, 0);
-    orelha.scale.set(0.55, 1, 0.8);
+    const orelha = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), matPeleSuave);
+    orelha.position.set(lado * 0.218, -0.01, 0);
+    orelha.scale.set(0.5, 1, 0.78);
     cabeca.add(orelha);
   });
-  const nariz = caixa(0.055, 0.09, 0.07, matPele, 0, -0.045, 0.235);
+  const nariz = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), matPeleSuave);
+  nariz.position.set(0, -0.05, 0.228);
+  nariz.scale.set(0.72, 1.15, 0.9);
   cabeca.add(nariz);
-  const boca = caixa(0.11, 0.022, 0.02, material(0x7c3f2c), 0, -0.135, 0.215);
+  const boca = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.012, 0.07, 4, 8),
+    material(0x7c3f2c, { flatShading: false })
+  );
+  boca.rotation.z = Math.PI / 2;
+  boca.position.set(0, -0.145, 0.2);
   cabeca.add(boca);
 
   // Braços: ombro -> braço (manga) -> cotovelo -> antebraço -> mão.
@@ -497,18 +616,26 @@ function criarJogador(opcoes) {
     ombro.position.set(lado * 0.42, ALTURA_OMBRO, 0);
     corpo.add(ombro);
 
-    const manga = membro(0.2, 0.125, matCamisa);
+    // Manga cônica acompanhando o ombro, com punho verde.
+    const mangaGeo = new THREE.CylinderGeometry(0.138, 0.116, 0.23, 20, 1, true);
+    mangaGeo.translate(0, -0.115, 0);
+    const manga = new THREE.Mesh(mangaGeo, matCamisaSuave);
+    manga.castShadow = true;
     ombro.add(manga);
-    const braco = membro(0.36, 0.095, matPele);
+    const punhoManga = new THREE.Mesh(new THREE.TorusGeometry(0.117, 0.018, 8, 24), matDetalheSuave);
+    punhoManga.rotation.x = Math.PI / 2;
+    punhoManga.position.y = -0.225;
+    ombro.add(punhoManga);
+    const braco = membro(0.36, 0.095, matPeleSuave);
     braco.position.y = -0.12;
     ombro.add(braco);
 
     const cotovelo = new THREE.Group();
     cotovelo.position.y = -0.38;
     ombro.add(cotovelo);
-    const antebraco = membro(0.34, 0.082, matPele);
+    const antebraco = membro(0.34, 0.082, matPeleSuave);
     cotovelo.add(antebraco);
-    const mao = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), matPele);
+    const mao = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 12), matPeleSuave);
     mao.position.y = -0.38;
     mao.scale.set(0.85, 1.15, 0.9);
     mao.castShadow = true;
@@ -523,9 +650,19 @@ function criarJogador(opcoes) {
     quadril.position.set(lado * 0.18, ALTURA_QUADRIL, 0);
     corpo.add(quadril);
 
-    const bocaCalcao = membro(0.24, 0.155, matCalcao);
+    // Boca do calção cônica e aberta, seguindo a coxa ao correr.
+    const bocaGeo = new THREE.CylinderGeometry(0.148, 0.168, 0.27, 22, 1, true);
+    bocaGeo.translate(0, -0.135, 0);
+    const bocaCalcao = new THREE.Mesh(bocaGeo, matCalcaoSuave);
+    bocaCalcao.scale.set(1, 1, 0.9);
+    bocaCalcao.castShadow = true;
     quadril.add(bocaCalcao);
-    const coxa = membro(0.42, 0.125, matPele);
+    const barraCalcao = new THREE.Mesh(new THREE.TorusGeometry(0.167, 0.017, 8, 26), matDetalheSuave);
+    barraCalcao.rotation.x = Math.PI / 2;
+    barraCalcao.scale.set(1, 0.9, 1);
+    barraCalcao.position.y = -0.265;
+    quadril.add(barraCalcao);
+    const coxa = membro(0.42, 0.125, matPeleSuave);
     coxa.position.y = -0.08;
     quadril.add(coxa);
 

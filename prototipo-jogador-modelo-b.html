@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Retro Soccer 3D — Modelo B (jogador anatômico)</title>
+  <link rel="stylesheet" href="css/prototipo-jogador-3d.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="app">
+    <canvas id="cena" aria-label="Protótipo 3D com um jogador de futebol"></canvas>
+
+    <section class="painel painel-titulo" aria-label="Informações do protótipo">
+      <h1>Retro Soccer 3D</h1>
+      <p><strong>Modelo B</strong> — jogador anatômico de proporções realistas, para comparar com o Modelo A.</p>
+      <p class="status"><span id="fps">FPS: --</span> · <span id="camera-atual">Câmera 1: transmissão</span></p>
+      <p id="mensagem" role="status" aria-live="polite">Use as setas ou W/A/S para mover. D chuta, como no jogo atual.</p>
+    </section>
+
+    <section class="painel painel-acoes" aria-label="Ações do jogador">
+      <h2>Ações</h2>
+      <div class="botoes">
+        <button type="button" data-acao="demo">Correr (demo)</button>
+        <button type="button" data-acao="chutar">Chutar</button>
+        <button type="button" data-acao="pular">Pular / cabecear</button>
+        <button type="button" data-acao="comemorar">Comemorar</button>
+        <button type="button" data-acao="reiniciar">Reiniciar</button>
+      </div>
+      <h2>Câmera</h2>
+      <div class="botoes">
+        <button type="button" data-camera="1" class="ativo">1 · Transmissão</button>
+        <button type="button" data-camera="2">2 · Seguir</button>
+        <button type="button" data-camera="3">3 · Perto (arraste)</button>
+      </div>
+    </section>
+
+    <section class="painel painel-controles" aria-label="Controles de teclado">
+      <span><kbd>Setas</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd> mover</span>
+      <span><kbd>E</kbd> ou <kbd>Shift</kbd> correr</span>
+      <span><kbd>D</kbd> chutar</span>
+      <span><kbd>Espaço</kbd> pular</span>
+      <span><kbd>C</kbd> comemorar</span>
+      <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> câmera</span>
+      <span><kbd>R</kbd> reiniciar</span>
+    </section>
+
+    <div id="carregando">Carregando o protótipo 3D…</div>
+  </main>
+
+  <script>
+    // Se o CDN do Three.js não responder, avisa em vez de deixar a tela muda.
+    window.__prototipoPronto = false;
+    window.setTimeout(function () {
+      if (!window.__prototipoPronto) {
+        var el = document.getElementById('carregando');
+        if (el) {
+          el.textContent = 'Não consegui carregar o Three.js do CDN. Confira a conexão e recarregue a página.';
+          el.classList.add('erro');
+        }
+      }
+    }, 12000);
+  </script>
+  <script type="module" src="js/prototipo-jogador-modelo-b.js"></script>
+</body>
+</html>
